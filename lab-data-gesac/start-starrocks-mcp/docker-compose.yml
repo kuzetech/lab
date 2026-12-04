@@ -1,0 +1,97 @@
+name: starrocks-mcp
+
+# Local StarRocks environment used by the StarRocks MCP quick start.
+# It runs one FE and one BE. A single BE requires one replica per table.
+services:
+  minio:
+    # The upstream MinIO image was removed/restricted in 2026. This public,
+    # MinIO-compatible image packages the same server and client binaries.
+    image: insectai/minio:latest
+    container_name: starrocks-mcp-minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-miniouser}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-M!n10R0cks}
+    entrypoint: /bin/sh
+    command:
+      - -ec
+      - |
+        mkdir -p /minio_data/${MINIO_BUCKET:-my-starrocks-bucket}
+        exec minio server /minio_data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/minio_data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  starrocks-fe:
+    image: starrocks/fe-ubuntu:4.1.8
+    container_name: starrocks-mcp-fe
+    hostname: starrocks-fe
+    user: root
+    environment:
+      AWS_EC2_METADATA_DISABLED: "true"
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        cat >> /opt/starrocks/fe/conf/fe.conf <<'EOF'
+        default_replication_num = 1
+        EOF
+        exec /opt/starrocks/fe/bin/start_fe.sh --host_type FQDN
+    ports:
+      - "8030:8030"
+      - "9020:9020"
+      - "9030:9030"
+    volumes:
+      - fe-meta:/opt/starrocks/fe/meta
+      - fe-log:/opt/starrocks/fe/log
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -uroot -hstarrocks-fe -P9030 -e 'SHOW FRONTENDS\\G' | grep -q 'Alive: true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  starrocks-be:
+    image: starrocks/be-ubuntu:4.1.8
+    container_name: starrocks-mcp-be
+    hostname: starrocks-be
+    user: root
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        until mysql --connect-timeout 2 -hstarrocks-fe -P9030 -uroot -e 'SELECT 1' >/dev/null 2>&1; do sleep 2; done
+        mysql -hstarrocks-fe -P9030 -uroot -e 'ALTER SYSTEM ADD BACKEND "starrocks-be:9050";' || true
+        ulimit -u 65535
+        ulimit -n 65535
+        exec /opt/starrocks/be/bin/start_be.sh
+    ports:
+      - "8040:8040"
+    volumes:
+      - be-log:/opt/starrocks/be/log
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -uroot -hstarrocks-fe -P9030 -e 'SHOW BACKENDS\\G' | grep -q 'Alive: true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    depends_on:
+      starrocks-fe:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+volumes:
+  minio-data:
+  fe-meta:
+  fe-log:
+  be-log:

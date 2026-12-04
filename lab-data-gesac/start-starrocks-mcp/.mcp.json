@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "starrocks": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--python",
+        "3.12",
+        "--with",
+        "git+https://github.com/StarRocks/mcp-server-starrocks.git@main",
+        "--with",
+        "statsmodels",
+        "mcp-server-starrocks"
+      ],
+      "env": {
+        "STARROCKS_URL": "root:@localhost:9030/olist"
+      }
+    }
+  }
+}
