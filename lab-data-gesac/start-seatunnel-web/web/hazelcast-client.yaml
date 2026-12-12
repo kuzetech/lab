@@ -1,0 +1,4 @@
+hazelcast-client:
+  cluster-name: seatunnel
+  network:
+    cluster-members: [seatunnel-master:5801, seatunnel-worker-1:5801, seatunnel-worker-2:5801]

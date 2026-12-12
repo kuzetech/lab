@@ -1,0 +1,128 @@
+name: seatunnel-web-cdc-demo
+
+services:
+  mysql-web:
+    image: mysql:8.0
+    container_name: st-web-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: seatunnel
+      MYSQL_ROOT_PASSWORD: ${WEB_DB_ROOT_PASSWORD:-seatunnel_web_root}
+    command: --default-authentication-plugin=mysql_native_password
+    volumes: [web_mysql_data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    networks: [seatunnel]
+  mysql-source:
+    image: mysql:8.0
+    container_name: st-cdc-source
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: shop
+      MYSQL_ROOT_PASSWORD: ${SOURCE_MYSQL_ROOT_PASSWORD:-source_root_123}
+    command: --server-id=101 --log-bin=mysql-bin --binlog-format=ROW --binlog-row-image=FULL --binlog-expire-logs-seconds=604800
+    ports: ["${SOURCE_MYSQL_PORT:-33061}:3306"]
+    volumes: [source_mysql_data:/var/lib/mysql, ./mysql/source-init:/docker-entrypoint-initdb.d:ro]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    networks: [seatunnel]
+  mysql-target:
+    image: mysql:8.0
+    container_name: st-cdc-target
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: shop
+      MYSQL_ROOT_PASSWORD: ${TARGET_MYSQL_ROOT_PASSWORD:-target_root_123}
+    ports: ["${TARGET_MYSQL_PORT:-33062}:3306"]
+    volumes: [target_mysql_data:/var/lib/mysql, ./mysql/target-init:/docker-entrypoint-initdb.d:ro]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    networks: [seatunnel]
+  seatunnel-master:
+    build:
+      context: .
+      target: engine
+    image: local/seatunnel-engine:2.3.8-cdc
+    container_name: st-engine-master
+    restart: unless-stopped
+    environment:
+      ST_DOCKER_MEMBER_LIST: seatunnel-master:5801,seatunnel-worker-1:5801,seatunnel-worker-2:5801
+    entrypoint: ["/bin/sh", "-c", "/opt/seatunnel/bin/seatunnel-cluster.sh -r master"]
+    ports: ["${ENGINE_PORT:-5801}:5801", "${ENGINE_DASHBOARD_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 5 bash -c '</dev/tcp/127.0.0.1/5801'"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    networks: [seatunnel]
+  seatunnel-worker-1:
+    build:
+      context: .
+      target: engine
+    image: local/seatunnel-engine:2.3.8-cdc
+    container_name: st-engine-worker-1
+    restart: unless-stopped
+    environment:
+      ST_DOCKER_MEMBER_LIST: seatunnel-master:5801,seatunnel-worker-1:5801,seatunnel-worker-2:5801
+    entrypoint: ["/bin/sh", "-c", "/opt/seatunnel/bin/seatunnel-cluster.sh -r worker"]
+    depends_on:
+      seatunnel-master: {condition: service_healthy}
+    networks: [seatunnel]
+  seatunnel-worker-2:
+    build:
+      context: .
+      target: engine
+    image: local/seatunnel-engine:2.3.8-cdc
+    container_name: st-engine-worker-2
+    restart: unless-stopped
+    environment:
+      ST_DOCKER_MEMBER_LIST: seatunnel-master:5801,seatunnel-worker-1:5801,seatunnel-worker-2:5801
+    entrypoint: ["/bin/sh", "-c", "/opt/seatunnel/bin/seatunnel-cluster.sh -r worker"]
+    depends_on:
+      seatunnel-master: {condition: service_healthy}
+    networks: [seatunnel]
+  seatunnel-web:
+    build:
+      context: .
+      target: web
+    image: local/seatunnel-web:1.0.2
+    container_name: st-web
+    restart: unless-stopped
+    environment:
+      SEATUNNEL_HOME: /opt/seatunnel
+      WEB_DB_HOST: mysql-web
+      WEB_DB_PORT: 3306
+      WEB_DB_NAME: seatunnel
+      WEB_DB_USER: root
+      WEB_DB_PASSWORD: ${WEB_DB_ROOT_PASSWORD:-seatunnel_web_root}
+    ports: ["127.0.0.1:${WEB_PORT:-8801}:8801"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8801/ui/"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    volumes:
+      - ./web/application.yml:/opt/seatunnel-web/conf/application.yml:ro
+      - ./web/hazelcast-client.yaml:/opt/seatunnel-web/conf/hazelcast-client.yaml:ro
+    depends_on:
+      mysql-web: {condition: service_healthy}
+      seatunnel-master: {condition: service_healthy}
+    networks: [seatunnel]
+volumes:
+  web_mysql_data:
+  source_mysql_data:
+  target_mysql_data:
+networks:
+  seatunnel:
+    name: seatunnel-web-demo-network
+  

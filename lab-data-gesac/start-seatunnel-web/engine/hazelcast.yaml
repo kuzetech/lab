@@ -1,0 +1,19 @@
+hazelcast:
+  cluster-name: seatunnel
+  network:
+    port:
+      auto-increment: false
+      port: 5801
+    join:
+      multicast:
+        enabled: false
+      tcp-ip:
+        enabled: true
+        member-list: [seatunnel-master:5801, seatunnel-worker-1:5801, seatunnel-worker-2:5801]
+    rest-api:
+      enabled: true
+      endpoint-groups:
+        DATA:
+          enabled: true
+        CLUSTER_WRITE:
+          enabled: true

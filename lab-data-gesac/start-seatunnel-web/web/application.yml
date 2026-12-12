@@ -1,0 +1,23 @@
+server:
+  port: 8801
+spring:
+  application:
+    name: seatunnel
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql-web:3306/seatunnel?useSSL=false&useUnicode=true&characterEncoding=utf-8&allowMultiQueries=true&allowPublicKeyRetrieval=true
+    username: root
+    password: ${WEB_DB_PASSWORD}
+jwt:
+  expireTime: 86400
+  secretKey: change-this-local-demo-key-before-production-2026
+  algorithm: HS256
+seatunnel-web:
+  datasource:
+    encryption:
+      type: none
+      keys-to-encrypt: [password, auth]
+  access-controller-class: org.apache.seatunnel.app.permission.SeatunnelAccessControllerDefaultImpl
